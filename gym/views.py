@@ -1,5 +1,6 @@
 import csv
 import uuid
+from datetime import timedelta
 from functools import wraps
 
 from django.contrib.auth.forms import AuthenticationForm
@@ -7,6 +8,23 @@ from django.contrib.auth.views import LoginView, redirect_to_login
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
+
+from django.contrib import messages
+from django.http import Http404, HttpResponse, JsonResponse
+from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
+from django.db.models import Prefetch, Exists, OuterRef, Q
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.templatetags.static import static
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods, require_POST
+
+from .forms import MemberForm, MembershipForm, PaymentForm, ReportForm, VoidPaymentForm
+from .models import Member, Membership, Payment, Notification
+from .dashboard import dashboard_data
+from .reports import REPORTS, csv_value, report_data
+from .services import add_membership, post_payment, void_payment
 
 
 class StaffAuthenticationForm(AuthenticationForm):
@@ -37,22 +55,6 @@ def dashboard(request):
     return render(request, 'gym/dashboard.html', dashboard_data(request.user))
 
 
-from django.contrib import messages
-from django.http import Http404, HttpResponse
-from django.core.paginator import Paginator
-from django.db import IntegrityError, transaction
-from django.db.models import Prefetch, Exists, OuterRef, Q
-from django.shortcuts import get_object_or_404, redirect
-from django.urls import reverse
-from django.utils import timezone
-from datetime import timedelta
-from django.views.decorators.http import require_http_methods, require_POST
-
-from .forms import MemberForm, MembershipForm, PaymentForm, ReportForm, VoidPaymentForm
-from .models import Member, Membership, Payment, Notification
-from .dashboard import dashboard_data
-from .reports import REPORTS, csv_value, report_data
-from .services import add_membership, post_payment, void_payment
 
 
 @staff_only
@@ -196,3 +198,15 @@ def reports(request, kind='daily'):
             return response
     table_rows = [list(zip(headers, row)) for row in rows]
     return render(request, 'gym/reports.html', {'kind': kind, 'name': REPORTS[kind], 'reports': REPORTS, 'form': form, 'headers': headers, 'rows': table_rows, 'total': total, 'currency': currency})
+
+
+def manifest(request):
+    return JsonResponse({
+        'id': '/', 'name': 'Gym Desk', 'short_name': 'Gym Desk', 'start_url': '/', 'scope': '/', 'display': 'standalone', 'background_color': '#eef0e9', 'theme_color': '#151b15',
+        'icons': [{'src': static(f'gym/icon-{size}.png'), 'sizes': f'{size}x{size}', 'type': 'image/png', 'purpose': 'any maskable'} for size in (192, 512)],
+    }, content_type='application/manifest+json')
+
+
+@never_cache
+def service_worker(request):
+    return render(request, 'gym/worker.js', content_type='text/javascript')

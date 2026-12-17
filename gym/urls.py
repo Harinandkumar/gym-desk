@@ -16,3 +16,4 @@ urlpatterns += [
 ]
 urlpatterns += [path('reminders/dismiss/', views.dismiss_notification, name='dismiss_notification')]
 urlpatterns += [path('reports/', views.reports, name='reports'), path('reports/<slug:kind>/', views.reports, name='report')]
+urlpatterns += [path('manifest.webmanifest', views.manifest, name='manifest'), path('gym-worker.js', views.service_worker, name='service_worker')]

@@ -79,12 +79,12 @@ class Membership(models.Model):
 from django.conf import settings
 from decimal import Decimal
 from django.db.models import Sum, Value
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, Round
 
 
 class ActiveBalances(models.QuerySet):
     def with_balances(self):
-        return self.annotate(paid_total=Coalesce(Sum('payments__amount', filter=models.Q(payments__voided_at__isnull=True)), Value(Decimal('0'), output_field=models.DecimalField()))).annotate(balance_total=models.F('fee') - models.F('paid_total'))
+        return self.annotate(paid_total=Coalesce(Sum('payments__amount', filter=models.Q(payments__voided_at__isnull=True)), Value(Decimal('0'), output_field=models.DecimalField()))).annotate(balance_total=Round(models.F('fee') - models.F('paid_total'), precision=2))
 
 
 Membership.add_to_class('ledger', ActiveBalances.as_manager())

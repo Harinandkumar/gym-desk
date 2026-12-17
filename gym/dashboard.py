@@ -1,7 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import OuterRef, Subquery, Sum
 from django.utils import timezone
 
 from .models import Member, Membership, Notification, Payment
@@ -13,11 +13,8 @@ def dashboard_data(owner):
     active = Membership.objects.filter(start_on__lte=today, end_on__gte=today)
     active_members = active.order_by().values('member_id').distinct()
     expired_members = Membership.objects.filter(end_on__lt=today).exclude(member_id__in=active_members).order_by().values('member_id').distinct()
-    expired = Membership.objects.filter(pk__in=Membership.objects.filter(member_id__in=expired_members, end_on__lt=today).order_by('member_id', '-end_on').values('pk')).select_related('member', 'plan').order_by('-end_on')
-    # Only the latest expired term per member is shown for renewal.
-    latest_expired = {}
-    for row in expired:
-        latest_expired.setdefault(row.member_id, row)
+    latest = Membership.objects.filter(member_id=OuterRef('member_id'), end_on__lt=today).order_by('-end_on', '-pk').values('pk')[:1]
+    expired = Membership.objects.filter(member_id__in=expired_members, pk=Subquery(latest)).select_related('member', 'plan').order_by('-end_on')
     pending = Membership.ledger.with_balances().filter(balance_total__gt=0).select_related('member', 'plan').order_by('fee_due_on', 'pk')
     overdue, due_today, upcoming, balances = [], [], [], []
     pending_members = set()
@@ -42,7 +39,7 @@ def dashboard_data(owner):
         ('Collected this month', valid_payments.filter(paid_on__gte=today.replace(day=1), paid_on__lte=today).aggregate(total=Sum('amount'))['total'] or Decimal('0'), True),
     ]
     return {
-        'today': today, 'metrics': metrics, 'due_today': due_today, 'overdue': overdue, 'upcoming': upcoming, 'balances': balances, 'expiring': expiring, 'expired': latest_expired.values(),
+        'today': today, 'metrics': metrics, 'due_today': due_today, 'overdue': overdue, 'upcoming': upcoming, 'balances': balances, 'expiring': expiring, 'expired': expired,
         'alert_count': len(overdue) + len(due_today) + len(expiring),
         'alert_dismissed': Notification.objects.filter(owner=owner, day=today).exists(),
     }

@@ -163,3 +163,29 @@ class ReportsTests(TestCase):
         self.assertIn("'=Example", csv_data)
         self.assertIn("'+919999900000", csv_data)
         self.assertContains(self.client.get('/reports/registrations/?start=2026-02-01&end=2026-01-01'), 'on or after')
+
+
+class PwaTests(TestCase):
+    def test_public_shell_does_not_embed_data_or_cache(self):
+        from django.contrib.staticfiles import finders
+        metadata = self.client.get('/manifest.webmanifest').json()
+        self.assertEqual(metadata['name'], 'Gym Desk')
+        self.assertEqual(metadata['start_url'], '/')
+        for icon in metadata['icons']:
+            self.assertTrue(finders.find(icon['src'].removeprefix('/static/')))
+        worker = self.client.get('/gym-worker.js')
+        self.assertEqual(worker['Content-Type'], 'text/javascript')
+        self.assertNotContains(worker, 'caches.open')
+        self.assertIn('no-store', worker['Cache-Control'])
+
+
+class MoneyPrecisionTests(TestCase):
+    def test_exact_small_partial_payments_do_not_leave_a_balance(self):
+        from .services import post_payment
+        owner = get_user_model().objects.create_user('owner', is_staff=True)
+        member = Member.objects.create(name='Precision Test', phone='+919999900000')
+        today = timezone.localdate()
+        membership = Membership.objects.create(member=member, plan=MembershipPlan.objects.get(months=1), fee=Decimal('0.30'), start_on=today, end_on=today, fee_due_on=today)
+        for amount in [Decimal('0.10'), Decimal('0.20')]:
+            post_payment(membership, actor=owner, amount=amount, paid_on=today, method='cash', reference='', request_key=uuid.uuid4())
+        self.assertFalse(Membership.ledger.with_balances().filter(balance_total__gt=0).exists())

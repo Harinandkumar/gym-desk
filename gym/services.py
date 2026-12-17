@@ -47,7 +47,7 @@ def post_payment(membership, *, actor, amount, paid_on, method, reference, reque
     if not reference and posted.filter(paid_on=paid_on, amount=amount, method=method, reference='').exists():
         raise ValidationError('An identical cash payment is already recorded. If this is a separate payment, enter its own unique cash reference.')
     paid = posted.aggregate(total=Sum('amount'))['total'] or Decimal('0')
-    if amount <= 0 or amount > membership.fee - paid:
+    if amount <= 0 or amount > membership.fee - paid.quantize(Decimal('0.01')):
         raise ValidationError('Enter a positive amount no greater than the outstanding balance.')
     return Payment.objects.create(membership=membership, amount=amount, paid_on=paid_on, method=method, reference=reference, request_key=request_key, posted_by=actor), True
 

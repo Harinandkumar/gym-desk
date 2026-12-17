@@ -1,4 +1,6 @@
 'use strict';
+const workerReady = window.isSecureContext && 'serviceWorker' in navigator
+  ? navigator.serviceWorker.register('/gym-worker.js').catch(() => null) : Promise.resolve(null);
 document.querySelectorAll('[data-print]').forEach(button => button.addEventListener('click', () => window.print()));
 const alertPanel = document.querySelector('[data-alert-day]');
 if (alertPanel) {
@@ -9,7 +11,8 @@ if (alertPanel) {
     if (Number(alertPanel.dataset.alertCount) < 1 || document.hidden) return;
     try {
       if (localStorage.getItem('gymdesk-last-alert') === key) return;
-      const registration = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+      const worker = await workerReady;
+      const registration = worker ? await navigator.serviceWorker.ready : null;
       const body = 'Open Gym Desk to review today’s reminders.';
       if (registration) await registration.showNotification('Gym Desk reminders', {body, tag: key});
       else new Notification('Gym Desk reminders', {body, tag: key});
