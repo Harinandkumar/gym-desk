@@ -9,3 +9,8 @@ urlpatterns += [
     path('members/<int:pk>/edit/', views.member_edit, name='member_edit'),
 ]
 urlpatterns += [path('members/<int:pk>/membership/add/', views.membership_add, name='membership_add')]
+urlpatterns += [
+    path('memberships/<int:pk>/payment/add/', views.payment_add, name='payment_add'),
+    path('receipts/<uuid:token>/', views.payment_receipt, name='receipt'),
+    path('receipts/<uuid:token>/void/', views.payment_void, name='payment_void'),
+]

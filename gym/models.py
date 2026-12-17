@@ -74,3 +74,50 @@ class Membership(models.Model):
         if self.start_on > today:
             return 'Scheduled'
         return 'Expired' if self.end_on < today else 'Active'
+
+
+from django.conf import settings
+from decimal import Decimal
+from django.db.models import Sum, Value
+from django.db.models.functions import Coalesce
+
+
+class ActiveBalances(models.QuerySet):
+    def with_balances(self):
+        return self.annotate(paid_total=Coalesce(Sum('payments__amount', filter=models.Q(payments__voided_at__isnull=True)), Value(Decimal('0'), output_field=models.DecimalField()))).annotate(balance_total=models.F('fee') - models.F('paid_total'))
+
+
+Membership.add_to_class('ledger', ActiveBalances.as_manager())
+
+
+class Payment(models.Model):
+    class Method(models.TextChoices):
+        CASH = 'cash', 'Cash'
+        UPI = 'upi', 'UPI'
+        BANK = 'bank', 'Bank transfer'
+
+    membership = models.ForeignKey(Membership, on_delete=models.PROTECT, related_name='payments')
+    amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal('0.01'))])
+    paid_on = models.DateField(default=timezone.localdate, db_index=True)
+    method = models.CharField(max_length=4, choices=Method.choices)
+    reference = models.CharField(max_length=60, blank=True)
+    request_key = models.UUIDField(unique=True, editable=False)
+    receipt = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    posted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='gym_payments')
+    created_at = models.DateTimeField(auto_now_add=True)
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name='gym_voids')
+    void_reason = models.CharField(max_length=220, blank=True)
+
+    class Meta:
+        ordering = ['-paid_on', '-pk']
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name='gym_positive_payment'),
+            models.UniqueConstraint(fields=['method', 'reference'], condition=models.Q(voided_at__isnull=True) & ~models.Q(reference=''), name='gym_unique_payment_reference'),
+            models.UniqueConstraint(fields=['membership', 'paid_on', 'amount', 'method'], condition=models.Q(voided_at__isnull=True, reference=''), name='gym_unique_unreferenced_payment'),
+            models.CheckConstraint(condition=models.Q(method='cash') | ~models.Q(reference=''), name='gym_electronic_reference_required'),
+        ]
+
+    @property
+    def receipt_number(self):
+        return 'GD-' + self.receipt.hex.upper()

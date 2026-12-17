@@ -81,3 +81,43 @@ class MembershipTests(TestCase):
         self.assertEqual(Membership.objects.filter(member=self.member).count(), 2)
         self.assertContains(self.client.get('/members/', {'status': 'active'}), self.member.name)
         self.assertNotContains(self.client.get('/members/', {'status': 'expired'}), self.member.name)
+
+
+import uuid
+from decimal import Decimal
+from .models import Payment
+
+
+class PaymentTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_user('owner', is_staff=True))
+        person = Member.objects.create(name='Payment Example', phone='+919999900000')
+        today = timezone.localdate()
+        self.period = Membership.objects.create(member=person, plan=MembershipPlan.objects.get(months=1), fee=1000, start_on=today, end_on=today + timedelta(days=25), fee_due_on=today)
+        self.url = reverse('payment_add', args=[self.period.pk])
+        self.data = {'amount': '400.00', 'method': 'cash', 'paid_on': today, 'request_key': uuid.uuid4()}
+
+    def balance(self):
+        return Membership.ledger.with_balances().get(pk=self.period.pk).balance_total
+
+    def test_partials_duplicate_overpayment_receipt_and_void(self):
+        self.assertContains(self.client.get('/members/', {'status': 'pending'}), 'Payment Example')
+        result = self.client.post(self.url, self.data)
+        self.assertEqual(result.status_code, 302)
+        self.assertContains(self.client.get(result.url), 'Payment receipt')
+        self.assertEqual(self.client.post(self.url, self.data).url, result.url)
+        self.assertContains(self.client.post(self.url, {**self.data, 'request_key': uuid.uuid4()}), 'identical cash payment')
+        self.assertEqual(self.balance(), Decimal('600.00'))
+        self.assertContains(self.client.post(self.url, {**self.data, 'request_key': uuid.uuid4(), 'amount': '600.01'}), 'outstanding balance')
+        self.assertEqual(self.client.post(self.url, {**self.data, 'request_key': uuid.uuid4(), 'amount': '600.00', 'method': 'upi', 'reference': 'demo-187'}).status_code, 302)
+        self.assertEqual(self.balance(), 0)
+        self.assertNotContains(self.client.get('/members/', {'status': 'pending'}), 'Payment Example')
+        first = Payment.objects.get(amount=400)
+        response = self.client.post(reverse('payment_void', args=[first.receipt]), {'reason': 'Duplicate in manual register'})
+        self.assertContains(self.client.get(response.url), 'VOID')
+        self.assertEqual(self.balance(), 400)
+        self.assertEqual(Payment.objects.count(), 2)
+
+    def test_electronic_reference_required(self):
+        self.assertContains(self.client.post(self.url, {**self.data, 'method': 'bank'}), 'Enter the transfer reference')
+        self.assertFalse(Payment.objects.exists())

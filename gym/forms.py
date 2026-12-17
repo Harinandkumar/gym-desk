@@ -1,4 +1,5 @@
 import re
+from decimal import Decimal
 
 from django import forms
 from django.utils import timezone
@@ -54,3 +55,35 @@ class MembershipForm(forms.ModelForm):
         fields = ['plan', 'start_on', 'fee', 'fee_due_on']
         labels = {'start_on': 'Start date', 'fee_due_on': 'Payment due date', 'fee': 'Agreed membership fee (₹)'}
         widgets = {field: DateInput(format='%Y-%m-%d') for field in ('start_on', 'fee_due_on')}
+
+
+from .models import Payment
+
+
+class PaymentForm(forms.Form):
+    amount = forms.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"), label='Amount received (₹)')
+    paid_on = forms.DateField(label='Payment date', widget=DateInput(format='%Y-%m-%d'))
+    method = forms.ChoiceField(choices=Payment.Method.choices)
+    reference = forms.CharField(max_length=60, required=False, help_text='Required for UPI and bank transfer. Use a unique cash reference if recording two genuinely separate, equal cash payments on the same day.')
+    request_key = forms.UUIDField(widget=forms.HiddenInput)
+
+    def clean_paid_on(self):
+        day = self.cleaned_data['paid_on']
+        if day > timezone.localdate():
+            raise forms.ValidationError('A received payment cannot be dated in the future.')
+        return day
+
+    def clean(self):
+        data = super().clean()
+        ref = data.get('reference', '')
+        if ref and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,59}', ref):
+            self.add_error('reference', 'Use letters, numbers, dots, dashes, underscores or slashes.')
+        elif not ref and data.get('method') in (Payment.Method.UPI, Payment.Method.BANK):
+            self.add_error('reference', 'Enter the transfer reference.')
+        elif 'reference' in data:
+            data['reference'] = ref.upper()
+        return data
+
+
+class VoidPaymentForm(forms.Form):
+    reason = forms.CharField(min_length=3, max_length=220, label='Reason for voiding')

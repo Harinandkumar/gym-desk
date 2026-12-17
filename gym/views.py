@@ -1,3 +1,4 @@
+import uuid
 from functools import wraps
 
 from django.contrib.auth.forms import AuthenticationForm
@@ -38,16 +39,16 @@ def dashboard(request):
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Prefetch, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
 from datetime import timedelta
 from django.views.decorators.http import require_http_methods
 
-from .forms import MemberForm, MembershipForm
-from .models import Member, Membership
-from .services import add_membership
+from .forms import MemberForm, MembershipForm, PaymentForm, VoidPaymentForm
+from .models import Member, Membership, Payment
+from .services import add_membership, post_payment, void_payment
 
 
 @staff_only
@@ -60,11 +61,15 @@ def members(request):
         ever_expired=Exists(periods.filter(end_on__lt=today)),
         scheduled=Exists(periods.filter(start_on__gt=today)),
     )
+    pending = Membership.ledger.with_balances().filter(member_id=OuterRef('pk'), balance_total__gt=0)
+    rows = rows.annotate(pending_fees=Exists(pending))
     status = request.GET.get('status', '')
     if status == 'active':
         rows = rows.filter(active_now=True)
     elif status == 'expired':
         rows = rows.filter(active_now=False, ever_expired=True)
+    elif status == 'pending':
+        rows = rows.filter(pending_fees=True)
     if query:
         rows = rows.filter(Q(name__icontains=query) | Q(code__icontains=query) | Q(phone__icontains=query))
     page = Paginator(rows, 24).get_page(request.GET.get('page'))
@@ -73,7 +78,9 @@ def members(request):
 
 @staff_only
 def member_detail(request, pk):
-    return render(request, 'gym/member.html', {'member': get_object_or_404(Member.objects.prefetch_related('memberships__plan'), pk=pk)})
+    periods = Prefetch('memberships', queryset=Membership.ledger.with_balances().select_related('plan').prefetch_related('payments'))
+    member = get_object_or_404(Member.objects.prefetch_related(periods), pk=pk)
+    return render(request, 'gym/member.html', {'member': member})
 
 
 @staff_only
@@ -113,3 +120,42 @@ def membership_add(request, pk):
             messages.success(request, 'Membership saved.')
             return redirect('member', pk=pk)
     return render(request, 'gym/form.html', {'form': form, 'title': 'Renew membership' if last else 'Add membership', 'help_text': f'Member: {member.name}. Enter the agreed fee and due date for this term.', 'back': reverse('member', args=[pk])})
+
+
+@staff_only
+@require_http_methods(['GET', 'POST'])
+def payment_add(request, pk):
+    period = get_object_or_404(Membership.ledger.with_balances().select_related('member', 'plan'), pk=pk)
+    form = PaymentForm(request.POST if request.method == 'POST' else None, initial={'paid_on': timezone.localdate(), 'request_key': uuid.uuid4()})
+    if request.method == 'POST' and form.is_valid():
+        try:
+            payment, created = post_payment(period, actor=request.user, **form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        except IntegrityError:
+            form.add_error(None, 'Payment conflicted with another entry. Check the member history before trying again.')
+        else:
+            messages.success(request, 'Payment recorded.' if created else 'This payment was already recorded.')
+            return redirect('receipt', token=payment.receipt)
+    return render(request, 'gym/form.html', {'form': form, 'title': 'Record payment', 'help_text': f'{period.member.name} · {period.plan} · current balance ₹{period.balance_total:.2f}. This records a payment already received; it does not charge anyone.', 'back': reverse('member', args=[period.member_id])})
+
+
+@staff_only
+def payment_receipt(request, token):
+    payment = get_object_or_404(Payment.objects.select_related('membership__member', 'membership__plan'), receipt=token)
+    return render(request, 'gym/receipt.html', {'payment': payment})
+
+
+@staff_only
+@require_http_methods(['GET', 'POST'])
+def payment_void(request, token):
+    payment = get_object_or_404(Payment, receipt=token)
+    if payment.voided_at:
+        return redirect('receipt', token=token)
+    form = VoidPaymentForm(request.POST if request.method == 'POST' else None)
+    if request.method == 'POST' and form.is_valid():
+        changed = void_payment(payment, actor=request.user, **form.cleaned_data)
+        if changed:
+            messages.success(request, 'Payment voided. The original entry remains in history.')
+        return redirect('receipt', token=token)
+    return render(request, 'gym/form.html', {'form': form, 'title': 'Confirm void', 'help_text': f'Void {payment.receipt_number} (₹{payment.amount})? This changes reports and the outstanding balance, not any actual transfer.', 'submit_label': 'Void payment', 'back': reverse('receipt', args=[token])})
