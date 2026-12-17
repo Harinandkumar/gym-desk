@@ -77,7 +77,11 @@ def members(request):
     elif status == 'pending':
         rows = rows.filter(pending_fees=True)
     if query:
-        rows = rows.filter(Q(name__icontains=query) | Q(code__icontains=query) | Q(phone__icontains=query))
+        phone_query = ''.join(char for char in query if char in '0123456789+')
+        matches = Q(name__icontains=query) | Q(code__icontains=query)
+        if phone_query and all(char in '0123456789+ .()-' for char in query):
+            matches |= Q(phone__icontains=phone_query)
+        rows = rows.filter(matches)
     page = Paginator(rows, 24).get_page(request.GET.get('page'))
     return render(request, 'gym/members.html', {'page': page, 'query': query, 'status': status})
 

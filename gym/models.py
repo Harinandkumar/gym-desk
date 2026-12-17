@@ -120,7 +120,7 @@ class Payment(models.Model):
 
     @property
     def receipt_number(self):
-        return 'GD-' + self.receipt.hex.upper()
+        return 'GD-' + str(self.receipt).upper()
 
 
 class Notification(models.Model):

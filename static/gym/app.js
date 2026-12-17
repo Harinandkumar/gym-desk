@@ -44,3 +44,10 @@ if (alertPanel) {
     }
   }
 }
+// Visually acknowledge a normal form submission without changing its values.
+document.querySelectorAll('form[method="post"]').forEach(form => {
+  form.addEventListener('submit', () => form.classList.add('submitting'));
+});
+window.addEventListener('pageshow', () => {
+  document.querySelectorAll('.submitting').forEach(form => form.classList.remove('submitting'));
+});

@@ -12,6 +12,8 @@ class DateInput(forms.DateInput):
 
 
 class MemberForm(forms.ModelForm):
+    phone = forms.CharField(max_length=32, label='Mobile number', widget=forms.TextInput(attrs={'inputmode': 'tel'}), help_text='Enter a 10-digit Indian number or include the international country code.')
+
     class Meta:
         model = Member
         fields = ['name', 'phone', 'address', 'age', 'gender', 'registered_on']
