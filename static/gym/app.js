@@ -3,7 +3,7 @@ const workerReady = window.isSecureContext && 'serviceWorker' in navigator
   ? navigator.serviceWorker.register('/gym-worker.js').catch(() => null) : Promise.resolve(null);
 document.querySelectorAll('[data-print]').forEach(button => button.addEventListener('click', () => window.print()));
 const alertPanel = document.querySelector('[data-alert-day]');
-if (alertPanel) {
+if (alertPanel && alertPanel.querySelector('[data-alert-enable]')) {
   const button = alertPanel.querySelector('[data-alert-enable]');
   const status = alertPanel.querySelector('[data-alert-message]');
   const notify = async () => {

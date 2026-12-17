@@ -43,7 +43,7 @@ class MemberForm(forms.ModelForm):
 
     def clean(self):
         data = super().clean()
-        if data.get('name') and data.get('phone') and Member.objects.filter(name_key=data['name'].casefold(), phone=data['phone']).exclude(pk=self.instance.pk).exists():
+        if data.get('name') and data.get('phone') and Member.objects.filter(name_key=data['name'].casefold(), phone=data['phone'], is_demo=self.instance.is_demo).exclude(pk=self.instance.pk).exists():
             self.add_error('phone', 'A member with this name and number already exists.')
         return data
 

@@ -46,13 +46,14 @@ def staff_only(view):
             return redirect_to_login(request.get_full_path())
         if not request.user.is_active or not request.user.is_staff:
             raise PermissionDenied
+        request.gym_demo = request.session.get('gym_demo', False) is True
         return view(request, *args, **kwargs)
     return secured
 
 
 @staff_only
 def dashboard(request):
-    return render(request, 'gym/dashboard.html', dashboard_data(request.user))
+    return render(request, 'gym/dashboard.html', dashboard_data(request.user, demo=request.gym_demo))
 
 
 
@@ -62,7 +63,7 @@ def members(request):
     query = request.GET.get('q', '').strip()[:100]
     today = timezone.localdate()
     periods = Membership.objects.filter(member_id=OuterRef('pk'))
-    rows = Member.objects.annotate(
+    rows = Member.objects.filter(is_demo=request.gym_demo).annotate(
         active_now=Exists(periods.filter(start_on__lte=today, end_on__gte=today)),
         ever_expired=Exists(periods.filter(end_on__lt=today)),
         scheduled=Exists(periods.filter(start_on__gt=today)),
@@ -89,16 +90,20 @@ def members(request):
 @staff_only
 def member_detail(request, pk):
     periods = Prefetch('memberships', queryset=Membership.ledger.with_balances().select_related('plan').prefetch_related('payments'))
-    member = get_object_or_404(Member.objects.prefetch_related(periods), pk=pk)
+    member = get_object_or_404(Member.objects.prefetch_related(periods), pk=pk, is_demo=request.gym_demo)
     return render(request, 'gym/member.html', {'member': member})
 
 
 @staff_only
 @require_http_methods(['GET', 'POST'])
 def member_edit(request, pk=None):
-    member = get_object_or_404(Member, pk=pk) if pk is not None else None
-    form = MemberForm(request.POST if request.method == 'POST' else None, instance=member)
+    member = get_object_or_404(Member, pk=pk, is_demo=request.gym_demo) if pk is not None else None
+    form = MemberForm(request.POST if request.method == 'POST' else None, instance=member or Member(is_demo=request.gym_demo))
     if request.method == 'POST' and form.is_valid():
+        posted_dataset = request.POST.get('workspace')
+        if posted_dataset is not None and posted_dataset != ('demo' if request.gym_demo else 'live'):
+            form.add_error(None, 'The workspace changed in another tab. Reopen this form before saving.')
+            return render(request, 'gym/form.html', {'form': form, 'title': 'Edit member' if member else 'Add member', 'back': reverse('members')})
         try:
             with transaction.atomic():
                 saved = form.save()
@@ -113,7 +118,7 @@ def member_edit(request, pk=None):
 @staff_only
 @require_http_methods(['GET', 'POST'])
 def membership_add(request, pk):
-    member = get_object_or_404(Member, pk=pk)
+    member = get_object_or_404(Member, pk=pk, is_demo=request.gym_demo)
     last = member.memberships.order_by('-end_on').first()
     today = timezone.localdate()
     try:
@@ -135,7 +140,7 @@ def membership_add(request, pk):
 @staff_only
 @require_http_methods(['GET', 'POST'])
 def payment_add(request, pk):
-    period = get_object_or_404(Membership.ledger.with_balances().select_related('member', 'plan'), pk=pk)
+    period = get_object_or_404(Membership.ledger.with_balances().select_related('member', 'plan'), pk=pk, member__is_demo=request.gym_demo)
     form = PaymentForm(request.POST if request.method == 'POST' else None, initial={'paid_on': timezone.localdate(), 'request_key': uuid.uuid4()})
     if request.method == 'POST' and form.is_valid():
         try:
@@ -152,14 +157,14 @@ def payment_add(request, pk):
 
 @staff_only
 def payment_receipt(request, token):
-    payment = get_object_or_404(Payment.objects.select_related('membership__member', 'membership__plan'), receipt=token)
+    payment = get_object_or_404(Payment.objects.select_related('membership__member', 'membership__plan'), receipt=token, membership__member__is_demo=request.gym_demo)
     return render(request, 'gym/receipt.html', {'payment': payment})
 
 
 @staff_only
 @require_http_methods(['GET', 'POST'])
 def payment_void(request, token):
-    payment = get_object_or_404(Payment, receipt=token)
+    payment = get_object_or_404(Payment, receipt=token, membership__member__is_demo=request.gym_demo)
     if payment.voided_at:
         return redirect('receipt', token=token)
     form = VoidPaymentForm(request.POST if request.method == 'POST' else None)
@@ -174,6 +179,8 @@ def payment_void(request, token):
 @staff_only
 @require_POST
 def dismiss_notification(request):
+    if request.gym_demo:
+        return redirect('dashboard')
     Notification.objects.get_or_create(owner=request.user, day=timezone.localdate())
     messages.success(request, 'Summary dismissed for today. The reminder lists remain available.')
     return redirect('dashboard')
@@ -190,10 +197,10 @@ def reports(request, kind='daily'):
     headers, rows, total, currency = [], [], None, False
     if form.is_valid():
         data = form.cleaned_data
-        headers, rows, total, currency = report_data(kind, data.get('day'), data.get('start'), data.get('end'))
+        headers, rows, total, currency = report_data(kind, data.get('day'), data.get('start'), data.get('end'), demo=request.gym_demo)
         if request.GET.get('export') == 'csv':
             response = HttpResponse(content_type='text/csv; charset=utf-8')
-            response['Content-Disposition'] = f'attachment; filename="gym-{kind}.csv"'
+            response['Content-Disposition'] = f'attachment; filename="gym-{"demo-" if request.gym_demo else ""}{kind}.csv"'
             response.write('\ufeff')
             writer = csv.writer(response)
             writer.writerow(headers)
@@ -214,3 +221,13 @@ def manifest(request):
 @never_cache
 def service_worker(request):
     return render(request, 'gym/worker.js', content_type='text/javascript')
+
+
+@staff_only
+@require_POST
+def switch_workspace(request):
+    mode = request.POST.get('kind')
+    if mode not in ('live', 'demo'):
+        raise Http404
+    request.session['gym_demo'] = mode == 'demo'
+    return redirect('dashboard')

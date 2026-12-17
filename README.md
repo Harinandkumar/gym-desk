@@ -33,7 +33,7 @@ Financial corrections use a reasoned **Void entry** rather than deleting payment
 - `gym/`: models, views, forms, payment and membership services, dashboard and reports, migrations, backup command and tests.
 - `templates/`: server-rendered screens, receipts, reports and service worker.
 - `static/gym/`: design and browser assets. No external frontend CDN.
-- `docs/`: [Authentication](docs/01-auth.md), [Members](docs/02-members.md), [Memberships](docs/03-memberships.md), [Payments](docs/04-payments.md), [Dashboard](docs/05-dashboard.md), [Reports and backup](docs/06-reports-backup.md), [Mobile and PWA](docs/07-mobile-pwa.md), [Hosting](docs/08-production.md).
+- `docs/`: [Authentication](docs/01-auth.md), [Members](docs/02-members.md), [Memberships](docs/03-memberships.md), [Payments](docs/04-payments.md), [Dashboard](docs/05-dashboard.md), [Reports and backup](docs/06-reports-backup.md), [Mobile and PWA](docs/07-mobile-pwa.md), [Hosting](docs/08-production.md), [Demo workspace](docs/09-demo-workspace.md).
 
 Relationships: Django User → posted/voided Payments and daily Notification dismissals; Member → Membership ← MembershipPlan; Membership → Payment. Fee balance is derived from posted, non-voided payments.
 

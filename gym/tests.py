@@ -189,3 +189,37 @@ class MoneyPrecisionTests(TestCase):
         for amount in [Decimal('0.10'), Decimal('0.20')]:
             post_payment(membership, actor=owner, amount=amount, paid_on=today, method='cash', reference='', request_key=uuid.uuid4())
         self.assertFalse(Membership.ledger.with_balances().filter(balance_total__gt=0).exists())
+
+
+class WorkspaceTests(TestCase):
+    def test_isolated_demo_data_dashboard_rules_and_removal(self):
+        from django.core.management import call_command
+        from io import StringIO
+        owner = get_user_model().objects.create_user('owner', is_staff=True)
+        self.client.force_login(owner)
+        existing = Member.objects.create(name='Live Example', phone='+919999900000')
+        call_command('seed_gym_demo', owner='owner', stdout=StringIO())
+        call_command('seed_gym_demo', owner='owner', stdout=StringIO())
+        self.assertEqual(Member.objects.filter(is_demo=True).count(), 36)
+        demo = Member.objects.filter(is_demo=True).first()
+        self.assertContains(self.client.get('/members/'), 'Live Example')
+        self.assertNotContains(self.client.get('/members/'), demo.name)
+        self.assertEqual(self.client.get(reverse('member', args=[demo.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('switch_workspace')).status_code, 405)
+        self.client.post(reverse('switch_workspace'), {'kind': 'demo'})
+        data = self.client.get('/').context
+        self.assertEqual(data['metrics'][0][1], 36)
+        for key in ('due_today', 'overdue', 'upcoming', 'later', 'expiring', 'expired'):
+            self.assertTrue(data[key], key)
+        self.assertTrue(all(row.fee_due_on > data['today'] + timedelta(days=7) for row in data['later']))
+        self.assertEqual(data['upcoming_count'], len(data['upcoming'])+len(data['later']))
+        self.assertEqual(self.client.get(reverse('member', args=[existing.pk])).status_code, 404)
+        self.assertNotContains(self.client.get('/members/'), 'Live Example')
+        demo_csv = self.client.get('/reports/daily/?export=csv')
+        self.assertIn('gym-demo-daily.csv', demo_csv['Content-Disposition'])
+        self.assertIn('DEMO-', demo_csv.content.decode('utf-8-sig'))
+        self.assertContains(self.client.post('/members/add/', {'name':'Cross-tab test','phone':'9999900007','registered_on':data['today'],'workspace':'live'}), 'workspace changed')
+        self.assertFalse(Member.objects.filter(name='Cross-tab test').exists())
+        call_command('purge_gym_demo', confirm=True, stdout=StringIO())
+        self.assertEqual(list(Member.objects.all()), [existing])
+        self.assertFalse(Payment.objects.exists())

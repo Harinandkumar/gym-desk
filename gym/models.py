@@ -18,6 +18,7 @@ class Member(models.Model):
 
     code = models.CharField(max_length=16, default=member_code, unique=True, editable=False)
     name = models.CharField(max_length=100, db_index=True)
+    is_demo = models.BooleanField(default=False, db_index=True, editable=False)
     name_key = models.CharField(max_length=200, editable=False)
     phone = models.CharField(max_length=16, db_index=True, validators=[RegexValidator(r'^\+[1-9][0-9]{7,14}$', 'Enter a valid phone number.')])
     address = models.TextField(max_length=400, blank=True)
@@ -27,7 +28,7 @@ class Member(models.Model):
 
     class Meta:
         ordering = ['name', 'pk']
-        constraints = [models.UniqueConstraint(fields=['name_key', 'phone'], name='gym_unique_name_phone')]
+        constraints = [models.UniqueConstraint(fields=['name_key', 'phone', 'is_demo'], name='gym_unique_name_phone_dataset')]
 
     def save(self, *args, **kwargs):
         self.name = ' '.join(self.name.split())
