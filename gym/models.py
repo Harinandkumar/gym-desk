@@ -121,3 +121,12 @@ class Payment(models.Model):
     @property
     def receipt_number(self):
         return 'GD-' + self.receipt.hex.upper()
+
+
+class Notification(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='gym_notifications')
+    day = models.DateField()
+    dismissed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['owner', 'day'], name='gym_unique_daily_dismissal')]

@@ -121,3 +121,28 @@ class PaymentTests(TestCase):
     def test_electronic_reference_required(self):
         self.assertContains(self.client.post(self.url, {**self.data, 'method': 'bank'}), 'Enter the transfer reference')
         self.assertFalse(Payment.objects.exists())
+
+
+from .models import Notification
+
+
+class DashboardTests(TestCase):
+    def test_dynamic_reminders_revenue_and_owner_only_dismissal(self):
+        owner = get_user_model().objects.create_user('owner', is_staff=True)
+        self.client.force_login(owner)
+        today = timezone.localdate()
+        plan = MembershipPlan.objects.get(months=1)
+        member = Member.objects.create(name='Reminder Example', phone='+919999900000')
+        membership = Membership.objects.create(member=member, plan=plan, fee=1000, start_on=today-timedelta(days=25), end_on=today+timedelta(days=4), fee_due_on=today-timedelta(days=2))
+        Payment.objects.create(membership=membership, amount=100, paid_on=today, method='cash', request_key=uuid.uuid4(), posted_by=owner)
+        result = self.client.get('/')
+        self.assertContains(result, '2 days late')
+        self.assertEqual(result.context['metrics'][4][1], 100)
+        self.assertEqual(result.context['overdue'][0].balance_total, 900)
+        self.assertEqual(result.context['expiring'][0].pk, membership.pk)
+        self.assertEqual(self.client.get('/reminders/dismiss/').status_code, 405)
+        self.client.post('/reminders/dismiss/')
+        self.assertTrue(Notification.objects.filter(owner=owner, day=today).exists())
+        self.assertTrue(self.client.get('/').context['alert_dismissed'])
+        self.client.force_login(get_user_model().objects.create_user('second', is_staff=True))
+        self.assertFalse(self.client.get('/').context['alert_dismissed'])

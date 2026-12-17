@@ -14,3 +14,4 @@ urlpatterns += [
     path('receipts/<uuid:token>/', views.payment_receipt, name='receipt'),
     path('receipts/<uuid:token>/void/', views.payment_void, name='payment_void'),
 ]
+urlpatterns += [path('reminders/dismiss/', views.dismiss_notification, name='dismiss_notification')]

@@ -6,3 +6,5 @@
 @media(max-width:600px){.hero{min-height:205px}.hero-art{width:78%;right:-27%;opacity:.35;bottom:45%}.bar-inner{padding-inline:.85rem}.bar nav{gap:.1rem}.bar nav a,.bar nav button{padding:.45rem .45rem;min-height:44px;display:inline-flex;align-items:center}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media print{.hero{padding:0;min-height:auto;background:white;color:black}.hero-art{display:none}.hero .eyebrow,.hero .muted{color:black}}
 .receipt-id{overflow-wrap:anywhere}.period-payments{border-left:2px solid var(--line);padding-left:.75rem;margin:.75rem 0}
+[hidden]{display:none!important}.reminder-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.8rem}.reminder-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr))}.reminder-grid h2{font-size:1.2rem}
+@media(min-width:800px){.hero h1{font-size:clamp(3.2rem,5.2vw,4.5rem)}.hero-art{width:43%}}

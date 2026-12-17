@@ -33,7 +33,7 @@ def staff_only(view):
 
 @staff_only
 def dashboard(request):
-    return render(request, 'gym/dashboard.html')
+    return render(request, 'gym/dashboard.html', dashboard_data(request.user))
 
 
 from django.contrib import messages
@@ -44,10 +44,11 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
 from datetime import timedelta
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from .forms import MemberForm, MembershipForm, PaymentForm, VoidPaymentForm
-from .models import Member, Membership, Payment
+from .models import Member, Membership, Payment, Notification
+from .dashboard import dashboard_data
 from .services import add_membership, post_payment, void_payment
 
 
@@ -159,3 +160,11 @@ def payment_void(request, token):
             messages.success(request, 'Payment voided. The original entry remains in history.')
         return redirect('receipt', token=token)
     return render(request, 'gym/form.html', {'form': form, 'title': 'Confirm void', 'help_text': f'Void {payment.receipt_number} (₹{payment.amount})? This changes reports and the outstanding balance, not any actual transfer.', 'submit_label': 'Void payment', 'back': reverse('receipt', args=[token])})
+
+
+@staff_only
+@require_POST
+def dismiss_notification(request):
+    Notification.objects.get_or_create(owner=request.user, day=timezone.localdate())
+    messages.success(request, 'Summary dismissed for today. The reminder lists remain available.')
+    return redirect('dashboard')
