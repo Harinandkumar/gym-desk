@@ -11,6 +11,9 @@ if len(SECRET_KEY) < 50 and not DEBUG:
     raise ImproperlyConfigured('Set a strong DJANGO_SECRET_KEY in production.')
 ALLOWED_HOSTS = [host.strip() for host in os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1]' if DEBUG else '').split(',') if host.strip()]
 CSRF_TRUSTED_ORIGINS = [url.strip() for url in os.getenv('DJANGO_CSRF_TRUSTED_ORIGINS', '').split(',') if url.strip()]
+if not DEBUG and os.getenv('RENDER_EXTERNAL_HOSTNAME'):
+    ALLOWED_HOSTS.append(os.environ['RENDER_EXTERNAL_HOSTNAME'])
+    CSRF_TRUSTED_ORIGINS.append('https://' + os.environ['RENDER_EXTERNAL_HOSTNAME'])
 INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'django.contrib.sessions', 'django.contrib.messages', 'django.contrib.staticfiles', 'gym']
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
