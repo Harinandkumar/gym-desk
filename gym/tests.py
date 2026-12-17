@@ -146,3 +146,20 @@ class DashboardTests(TestCase):
         self.assertTrue(self.client.get('/').context['alert_dismissed'])
         self.client.force_login(get_user_model().objects.create_user('second', is_staff=True))
         self.assertFalse(self.client.get('/').context['alert_dismissed'])
+
+
+class ReportsTests(TestCase):
+    def test_every_report_csv_and_no_unauthenticated_export(self):
+        self.assertEqual(self.client.get('/reports/daily/?export=csv').status_code, 302)
+        self.client.force_login(get_user_model().objects.create_user('owner', is_staff=True))
+        Member.objects.create(name='=Example', phone='+919999900000')
+        for kind in ('daily', 'monthly', 'yearly', 'pending', 'registrations', 'expiry'):
+            self.assertEqual(self.client.get(f'/reports/{kind}/').status_code, 200)
+            response = self.client.get(f'/reports/{kind}/?export=csv')
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response['Content-Type'].startswith('text/csv'))
+            self.assertIn('no-store', response['Cache-Control'])
+        csv_data = self.client.get('/reports/registrations/?export=csv').content.decode('utf-8-sig')
+        self.assertIn("'=Example", csv_data)
+        self.assertIn("'+919999900000", csv_data)
+        self.assertContains(self.client.get('/reports/registrations/?start=2026-02-01&end=2026-01-01'), 'on or after')

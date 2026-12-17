@@ -15,3 +15,4 @@ urlpatterns += [
     path('receipts/<uuid:token>/void/', views.payment_void, name='payment_void'),
 ]
 urlpatterns += [path('reminders/dismiss/', views.dismiss_notification, name='dismiss_notification')]
+urlpatterns += [path('reports/', views.reports, name='reports'), path('reports/<slug:kind>/', views.reports, name='report')]

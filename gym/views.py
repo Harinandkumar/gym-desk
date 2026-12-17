@@ -1,3 +1,4 @@
+import csv
 import uuid
 from functools import wraps
 
@@ -37,6 +38,7 @@ def dashboard(request):
 
 
 from django.contrib import messages
+from django.http import Http404, HttpResponse
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Exists, OuterRef, Q
@@ -46,9 +48,10 @@ from django.utils import timezone
 from datetime import timedelta
 from django.views.decorators.http import require_http_methods, require_POST
 
-from .forms import MemberForm, MembershipForm, PaymentForm, VoidPaymentForm
+from .forms import MemberForm, MembershipForm, PaymentForm, ReportForm, VoidPaymentForm
 from .models import Member, Membership, Payment, Notification
 from .dashboard import dashboard_data
+from .reports import REPORTS, csv_value, report_data
 from .services import add_membership, post_payment, void_payment
 
 
@@ -168,3 +171,28 @@ def dismiss_notification(request):
     Notification.objects.get_or_create(owner=request.user, day=timezone.localdate())
     messages.success(request, 'Summary dismissed for today. The reminder lists remain available.')
     return redirect('dashboard')
+
+
+@staff_only
+def reports(request, kind='daily'):
+    if kind not in REPORTS:
+        raise Http404
+    today = timezone.localdate()
+    defaults = {'day': today, 'start': today if kind == 'expiry' else today.replace(day=1), 'end': today + timedelta(days=7) if kind == 'expiry' else today}
+    filters = {key: request.GET.get(key, value) for key, value in defaults.items()}
+    form = ReportForm(filters, kind=kind)
+    headers, rows, total, currency = [], [], None, False
+    if form.is_valid():
+        data = form.cleaned_data
+        headers, rows, total, currency = report_data(kind, data.get('day'), data.get('start'), data.get('end'))
+        if request.GET.get('export') == 'csv':
+            response = HttpResponse(content_type='text/csv; charset=utf-8')
+            response['Content-Disposition'] = f'attachment; filename="gym-{kind}.csv"'
+            response.write('\ufeff')
+            writer = csv.writer(response)
+            writer.writerow(headers)
+            for row in rows:
+                writer.writerow(csv_value(value) for value in row)
+            return response
+    table_rows = [list(zip(headers, row)) for row in rows]
+    return render(request, 'gym/reports.html', {'kind': kind, 'name': REPORTS[kind], 'reports': REPORTS, 'form': form, 'headers': headers, 'rows': table_rows, 'total': total, 'currency': currency})

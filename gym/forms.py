@@ -87,3 +87,20 @@ class PaymentForm(forms.Form):
 
 class VoidPaymentForm(forms.Form):
     reason = forms.CharField(min_length=3, max_length=220, label='Reason for voiding')
+
+
+class ReportForm(forms.Form):
+    def __init__(self, *args, kind, **kwargs):
+        super().__init__(*args, **kwargs)
+        if kind in ('daily', 'monthly', 'yearly'):
+            labels = {'daily': 'Payment date', 'monthly': 'Select any date in the month', 'yearly': 'Select any date in the year'}
+            self.fields['day'] = forms.DateField(label=labels[kind], widget=DateInput(format='%Y-%m-%d'))
+        if kind in ('registrations', 'expiry'):
+            for field, label in [('start', 'From'), ('end', 'To (inclusive)')]:
+                self.fields[field] = forms.DateField(label=label, widget=DateInput(format='%Y-%m-%d'))
+
+    def clean(self):
+        data = super().clean()
+        if data.get('start') and data.get('end') and data['start'] > data['end']:
+            self.add_error('end', 'End date must be on or after the start date.')
+        return data
