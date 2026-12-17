@@ -50,3 +50,34 @@ class MemberTests(TestCase):
         self.assertEqual(self.client.post(f'/members/{member.pk}/edit/', {**values, 'age': 25}).status_code, 302)
         member.refresh_from_db()
         self.assertEqual(member.age, 25)
+
+
+from datetime import date, timedelta
+from django.utils import timezone
+from .models import Membership, MembershipPlan
+from .services import membership_end
+
+
+class MembershipTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_user('owner', is_staff=True))
+        self.member = Member.objects.create(name='Example Member', phone='+919999900000')
+        self.plan = MembershipPlan.objects.get(months=1)
+
+    def test_plan_lengths_and_month_edges(self):
+        self.assertEqual(list(MembershipPlan.objects.values_list('months', flat=True)), [1, 3, 6, 12])
+        self.assertEqual(membership_end(date(2028, 1, 31), 1), date(2028, 2, 29))
+        self.assertEqual(membership_end(date(2026, 1, 1), 1), date(2026, 1, 31))
+        self.assertEqual(membership_end(date(2026, 1, 15), 1), date(2026, 2, 14))
+
+    def test_renew_preserves_history_and_refuses_overlap(self):
+        url = reverse('membership_add', args=[self.member.pk])
+        today = timezone.localdate()
+        data = {'plan': self.plan.pk, 'start_on': today - timedelta(days=70), 'fee_due_on': today, 'fee': '1250.50'}
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertContains(self.client.get('/members/', {'status': 'expired'}), self.member.name)
+        self.assertContains(self.client.post(url, data), 'overlap')
+        self.assertEqual(self.client.post(url, {**data, 'start_on': today}).status_code, 302)
+        self.assertEqual(Membership.objects.filter(member=self.member).count(), 2)
+        self.assertContains(self.client.get('/members/', {'status': 'active'}), self.member.name)
+        self.assertNotContains(self.client.get('/members/', {'status': 'expired'}), self.member.name)

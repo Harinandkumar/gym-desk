@@ -43,3 +43,14 @@ class MemberForm(forms.ModelForm):
         if data.get('name') and data.get('phone') and Member.objects.filter(name_key=data['name'].casefold(), phone=data['phone']).exclude(pk=self.instance.pk).exists():
             self.add_error('phone', 'A member with this name and number already exists.')
         return data
+
+
+from .models import Membership
+
+
+class MembershipForm(forms.ModelForm):
+    class Meta:
+        model = Membership
+        fields = ['plan', 'start_on', 'fee', 'fee_due_on']
+        labels = {'start_on': 'Start date', 'fee_due_on': 'Payment due date', 'fee': 'Agreed membership fee (₹)'}
+        widgets = {field: DateInput(format='%Y-%m-%d') for field in ('start_on', 'fee_due_on')}

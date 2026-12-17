@@ -2,7 +2,7 @@ from functools import wraps
 
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView, redirect_to_login
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 
@@ -38,27 +38,42 @@ def dashboard(request):
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.utils import timezone
+from datetime import timedelta
 from django.views.decorators.http import require_http_methods
 
-from .forms import MemberForm
-from .models import Member
+from .forms import MemberForm, MembershipForm
+from .models import Member, Membership
+from .services import add_membership
 
 
 @staff_only
 def members(request):
     query = request.GET.get('q', '').strip()[:100]
-    rows = Member.objects.all()
+    today = timezone.localdate()
+    periods = Membership.objects.filter(member_id=OuterRef('pk'))
+    rows = Member.objects.annotate(
+        active_now=Exists(periods.filter(start_on__lte=today, end_on__gte=today)),
+        ever_expired=Exists(periods.filter(end_on__lt=today)),
+        scheduled=Exists(periods.filter(start_on__gt=today)),
+    )
+    status = request.GET.get('status', '')
+    if status == 'active':
+        rows = rows.filter(active_now=True)
+    elif status == 'expired':
+        rows = rows.filter(active_now=False, ever_expired=True)
     if query:
         rows = rows.filter(Q(name__icontains=query) | Q(code__icontains=query) | Q(phone__icontains=query))
     page = Paginator(rows, 24).get_page(request.GET.get('page'))
-    return render(request, 'gym/members.html', {'page': page, 'query': query})
+    return render(request, 'gym/members.html', {'page': page, 'query': query, 'status': status})
 
 
 @staff_only
 def member_detail(request, pk):
-    return render(request, 'gym/member.html', {'member': get_object_or_404(Member, pk=pk)})
+    return render(request, 'gym/member.html', {'member': get_object_or_404(Member.objects.prefetch_related('memberships__plan'), pk=pk)})
 
 
 @staff_only
@@ -75,4 +90,26 @@ def member_edit(request, pk=None):
         else:
             messages.success(request, 'Member updated.' if member else 'Member added.')
             return redirect('member', pk=saved.pk)
-    return render(request, 'gym/form.html', {'form': form, 'title': 'Edit member' if member else 'Add member', 'back': None})
+    return render(request, 'gym/form.html', {'form': form, 'title': 'Edit member' if member else 'Add member', 'back': reverse('member', args=[pk]) if member else reverse('members')})
+
+
+@staff_only
+@require_http_methods(['GET', 'POST'])
+def membership_add(request, pk):
+    member = get_object_or_404(Member, pk=pk)
+    last = member.memberships.order_by('-end_on').first()
+    today = timezone.localdate()
+    try:
+        start = max(today, last.end_on + timedelta(days=1)) if last else today
+    except OverflowError:
+        start = today
+    form = MembershipForm(request.POST if request.method == 'POST' else None, initial={'start_on': start, 'fee_due_on': start, 'plan': last.plan_id if last else None})
+    if request.method == 'POST' and form.is_valid():
+        try:
+            add_membership(member, **form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, 'Membership saved.')
+            return redirect('member', pk=pk)
+    return render(request, 'gym/form.html', {'form': form, 'title': 'Renew membership' if last else 'Add membership', 'help_text': f'Member: {member.name}. Enter the agreed fee and due date for this term.', 'back': reverse('member', args=[pk])})
